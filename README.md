@@ -70,3 +70,25 @@ Para ejecutarlo, hay que lanzar primero el logger, después el tenis y por últi
     ./logger
     ./tenis
     ./bot
+    
+    
+    
+    **Practica 4**
+    ## Práctica 4: concurrencia (cliente-servidor)
+
+El programa `tenis` se ha dividido en dos: `servidor` y `cliente`.
+
+- **servidor**: calcula la física del juego y los puntos. Se comunica con el `logger` por la tubería `tenis_fifo`.
+- **cliente**: dibuja el juego y se comunica con el `bot` mediante el fichero proyectado en memoria `/tmp/datosBot.txt`.
+
+Comunicación entre servidor y cliente (dos tuberías con nombre):
+
+- `/tmp/fifo_coordenadas` (servidor -> cliente): en cada timer el servidor envía las coordenadas de la pelota, las raquetas y los puntos.
+- `/tmp/fifo_teclas` (cliente -> servidor): el cliente envía las teclas pulsadas (`w`, `s`, `o`, `l`) y la acción del bot. El servidor las lee con un hilo (`RecibeComandosJugador`) para no bloquearse. Cuando el bot decide no mover la raqueta, el cliente envía `x` y el servidor la detiene.
+
+Orden de ejecución (cada uno en una terminal, desde `workspace/build`):
+
+    ./logger
+    ./servidor
+    ./cliente
+    ./bot
