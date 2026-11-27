@@ -1,8 +1,8 @@
-// Mundo.cpp: implementation of the CMundo class.
+// Mundo.cpp: implementation of the CMundoServidor class.
 //
 //////////////////////////////////////////////////////////////////////
 #include <fstream>
-#include "Mundo.h"
+#include "MundoServidor.h"
 #include "glut.h"
 
 #include <stdlib.h>
@@ -10,32 +10,32 @@
 #include <string.h>
 #include <math.h>
 
+#include <sys/types.h>
+#include <sys/stat.h>
+
 //includes de open, write y read
 #include <fcntl.h>
 #include <unistd.h>
 
-#include <sys/mman.h>  //para usar mmap munmap
-#include <sys/stat.h> // para usar familia de funciones de stat
-#include <sys/types.h> //para usar size_t 
 
 //////////////////////////////////////////////////////////////////////
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
-CMundo::CMundo()
+CMundoServidor::CMundoServidor()
 {
 	Init();
 }
 
-CMundo::~CMundo()
+CMundoServidor::~CMundoServidor()
 {
 	close(fd_fifo);
-	munmap(pMemCompartida, sizeof(DatosMemCompartida));  //deshace la proyeccion en memoria 
-	unlink("/tmp/datosBot.txt"); //borra /tmp/datosBot
-	
+	close(fd_coord);
+	close(fd_teclas);
+	unlink("/tmp/fifo_coordenadas");
 }
 
-void CMundo::InitGL()
+void CMundoServidor::InitGL()
 {
 	//Habilitamos las luces, la renderizacion y el color de los materiales
 	glEnable(GL_LIGHT0);
@@ -84,7 +84,7 @@ void print(char *mensaje, int x, int y, float r, float g, float b)
 
 	glEnable( GL_DEPTH_TEST );
 }
-void CMundo::OnDraw()
+void CMundoServidor::OnDraw()
 {
 	//Borrado de la pantalla	
    	glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -124,21 +124,8 @@ void CMundo::OnDraw()
 	glutSwapBuffers();
 }
 
-void CMundo::OnTimer(int value)
+void CMundoServidor::OnTimer(int value)
 {	
-
-	//pasar al bot la posicion de la pelota y de la raqueta1
-	pMemCompartida->esfera = esfera;
-	pMemCompartida->raqueta1 = jugador1;
-
-	//aplicar la accion que ha decidido el bot
-	switch (pMemCompartida->accion) {
-		case 1:  OnKeyboardDown('w', 0, 0); break;   // arriba
-		case -1: OnKeyboardDown('s', 0, 0); break;   // abajo
-		default: jugador1.velocidad.y = 0;  break;   // nada: parar
-	}
-
-
 	jugador1.Mueve(0.025f);
 	jugador2.Mueve(0.025f);
 	esfera.Mueve(0.025f);
@@ -180,6 +167,15 @@ void CMundo::OnTimer(int value)
 		write(fd_fifo, msg, strlen(msg)+1);
 	}
 	
+	//enviar las coordenadas al cliente
+	char cad[200];
+	sprintf(cad, "%f %f %f %f %f %f %f %f %f %f %d %d",
+		esfera.centro.x, esfera.centro.y,
+		jugador1.x1, jugador1.y1, jugador1.x2, jugador1.y2,
+		jugador2.x1, jugador2.y1, jugador2.x2, jugador2.y2,
+		puntos1, puntos2);
+	write(fd_coord, cad, strlen(cad) + 1);
+	
 	
 	//Ejercicio propuesto max 3 puntos 
 	if (puntos1 >=3 || puntos2>=3){
@@ -192,7 +188,7 @@ void CMundo::OnTimer(int value)
 
 }
 
-void CMundo::OnKeyboardDown(unsigned char key, int x, int y)
+void CMundoServidor::OnKeyboardDown(unsigned char key, int x, int y)
 {
 	switch(key)
 	{
@@ -206,7 +202,32 @@ void CMundo::OnKeyboardDown(unsigned char key, int x, int y)
 	}
 }
 
-void CMundo::Init()
+
+void* hilo_comandos(void* d)
+{
+	CMundoServidor* p = (CMundoServidor*) d;
+	p->RecibeComandosJugador();
+	return NULL;
+}
+
+void CMundoServidor::RecibeComandosJugador()
+{
+	while (1) {
+		usleep(10);
+		char cad[100];
+		int n = read(fd_teclas, cad, sizeof(cad));
+		if (n <= 0) break;   //el cliente ha cerrado la tuberia
+		for (int i = 0; i < n; i++) {
+			if (cad[i] == 's') jugador1.velocidad.y = -4;
+			if (cad[i] == 'w') jugador1.velocidad.y = 4;
+			if (cad[i] == 'x') jugador1.velocidad.y = 0;   //parar (lo usara el bot)
+			if (cad[i] == 'l') jugador2.velocidad.y = -4;
+			if (cad[i] == 'o') jugador2.velocidad.y = 4;
+		}
+	}
+}
+
+void CMundoServidor::Init()
 {
 	Plano p;
 //pared inferior
@@ -249,20 +270,24 @@ void CMundo::Init()
 		exit(1);
 	}
 		
-	//fichero proyectado en memoria compartido con el bot
-	int fd_mem = open("/tmp/datosBot.txt", O_RDWR | O_CREAT | O_TRUNC, 0666);
-	if (fd_mem < 0){
-		perror("No se puede crear el fichero de memoria compartida");
+//tuberia de coordenadas (servidor -> cliente): la crea el servidor
+	mkfifo("/tmp/fifo_coordenadas", 0666);
+	//se queda esperando hasta que el cliente la abra para leer
+	fd_coord = open("/tmp/fifo_coordenadas", O_WRONLY);
+	if (fd_coord < 0){
+		perror("No se puede abrir la tuberia de coordenadas");
 		exit(1);
 	}
-	ftruncate(fd_mem, sizeof(DatosMemCompartida));
-	pMemCompartida = (DatosMemCompartida*) mmap(NULL, sizeof(DatosMemCompartida),
-			PROT_READ | PROT_WRITE, MAP_SHARED, fd_mem, 0);
-	if (pMemCompartida == MAP_FAILED){
-		perror("Error en la proyeccion mmap");
+
+	//tuberia de teclas (cliente -> servidor): ya la ha creado el cliente
+	fd_teclas = open("/tmp/fifo_teclas", O_RDONLY);
+	if (fd_teclas < 0){
+		perror("No se puede abrir la tuberia de teclas");
 		exit(1);
 	}
-	close(fd_mem);
-	pMemCompartida->accion = 0;
+	
+	
+	//hilo que atiende las teclas del cliente
+	pthread_create(&thid1, NULL, hilo_comandos, this);
 	
 }

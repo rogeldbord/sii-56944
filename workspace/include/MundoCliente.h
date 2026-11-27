@@ -1,4 +1,4 @@
-// Mundo.h: interface for the CMundo class.
+// Mundo.h: interface for the CMundoCliente class.
 //
 //////////////////////////////////////////////////////////////////////
 
@@ -17,12 +17,12 @@
 
 #include "DatosMemCompartida.h"
 
-class CMundo  
+class CMundoCliente  
 {
 public:
 	void Init();
-	CMundo();
-	virtual ~CMundo();	
+	CMundoCliente();
+	virtual ~CMundoCliente();	
 	
 	void InitGL();	
 	void OnKeyboardDown(unsigned char key, int x, int y);
@@ -38,7 +38,10 @@ public:
 
 	int puntos1;
 	int puntos2;
-	int fd_fifo; //identificador de la tuberia con el logger
+		
+	int fd_coord;   //tuberia de coordenadas (servidor -> cliente)
+	int fd_teclas;  //tuberia de teclas (cliente -> servidor)
+
 	DatosMemCompartida* pMemCompartida; //proyeccion en memoria compartida con el bot
 };
 
