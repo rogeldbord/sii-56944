@@ -78,8 +78,8 @@ Para ejecutarlo, hay que lanzar primero el logger, después el tenis y por últi
 
 El programa `tenis` se ha dividido en dos: `servidor` y `cliente`.
 
-- **servidor**: calcula la física del juego y los puntos. Se comunica con el `logger` por la tubería `tenis_fifo`.
-- **cliente**: dibuja el juego y se comunica con el `bot` mediante el fichero proyectado en memoria `/tmp/datosBot.txt`.
+- servidor: calcula la física del juego y los puntos. Se comunica con el `logger` por la tubería `tenis_fifo`.
+- cliente: dibuja el juego y se comunica con el `bot` mediante el fichero proyectado en memoria `/tmp/datosBot.txt`.
 
 Comunicación entre servidor y cliente (dos tuberías con nombre):
 
@@ -92,3 +92,23 @@ Orden de ejecución (cada uno en una terminal, desde `workspace/build`):
     ./servidor
     ./cliente
     ./bot
+    
+## Práctica 5: comunicación por sockets
+
+Las dos tuberías entre cliente y servidor se han sustituido por sockets TCP, con la clase `Socket` proporcionada.
+
+- servidor: escucha en el puerto 4000. Un hilo (`GestionaConexiones`) ejecuta `Accept()` en bucle; cada cliente recibe un hilo propio (`RecibeComandosJugador`) que lee sus teclas. Admite dos clientes: el primero controla la raqueta 1 (`w`, `s`) y el segundo la raqueta 2 (`o`, `l`). Envía las coordenadas a todos los clientes en cada timer.
+- cliente: pide un nombre por teclado, se conecta y lo envía al servidor. Recibe las coordenadas y envía las teclas por el socket. Sigue comunicado con el `bot` por memoria compartida.
+- logger y bot: sin cambios.
+
+Orden de ejecución (cada uno en una terminal, desde `workspace/build`):
+
+    ./logger
+    ./servidor
+    ./cliente    (dos veces, con nombres distintos)
+    ./bot
+
+Pruebas realizadas en local, con servidor y clientes en la misma máquina (127.0.0.1).
+    
+    
+    
