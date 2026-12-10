@@ -17,6 +17,8 @@
 
 #include "DatosMemCompartida.h"
 
+#include "Socket.h"
+
 class CMundoCliente  
 {
 public:
@@ -39,10 +41,12 @@ public:
 	int puntos1;
 	int puntos2;
 		
-	int fd_coord;   //tuberia de coordenadas (servidor -> cliente)
-	int fd_teclas;  //tuberia de teclas (cliente -> servidor)
+	//int fd_coord;   //tuberia de coordenadas (servidor -> cliente)
+	//int fd_teclas;  //tuberia de teclas (cliente -> servidor)
 
 	DatosMemCompartida* pMemCompartida; //proyeccion en memoria compartida con el bot
+	
+	Socket comunicacion;   //socket de comunicacion con el servidor
 };
 
 #endif // !defined(AFX_MUNDO_H__9510340A_3D75_485F_93DC_302A43B8039A__INCLUDED_)

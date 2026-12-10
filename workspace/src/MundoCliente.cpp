@@ -29,9 +29,12 @@ CMundoCliente::CMundoCliente()
 
 CMundoCliente::~CMundoCliente()
 {
-	close(fd_coord);
-	close(fd_teclas);
-	unlink("/tmp/fifo_teclas");
+	//close(fd_coord);
+	//close(fd_teclas);
+	//unlink("/tmp/fifo_teclas");
+	
+	comunicacion.Close();
+	
 	munmap(pMemCompartida, sizeof(DatosMemCompartida));  //deshace la proyeccion en memoria 
 	unlink("/tmp/datosBot.txt"); //borra /tmp/datosBot
 	
@@ -129,7 +132,10 @@ void CMundoCliente::OnDraw()
 void CMundoCliente::OnTimer(int value)
 {  //leer las coordenadas que envia el servidor
 	char cad[200];
-	int n = read(fd_coord, cad, sizeof(cad) - 1);
+	//int n = read(fd_coord, cad, sizeof(cad) - 1);
+	
+	int n = comunicacion.Receive(cad, sizeof(cad) - 1);
+	
 	if (n <= 0) {
 		//el servidor ha cerrado la tuberia: fin de la partida
 		exit(0);
@@ -148,9 +154,20 @@ void CMundoCliente::OnTimer(int value)
 	//enviar al servidor la accion que ha decidido el bot, como si fuera una tecla
 	char tecla;
 	switch (pMemCompartida->accion) {
-		case 1:  tecla = 'w'; write(fd_teclas, &tecla, 1); break;   // arriba
-		case -1: tecla = 's'; write(fd_teclas, &tecla, 1); break;   // abajo
-		default: tecla = 'x'; write(fd_teclas, &tecla, 1); break;   // nada: parar
+		//case 1:  tecla = 'w'; write(fd_teclas, &tecla, 1); break;   // arriba
+		//case -1: tecla = 's'; write(fd_teclas, &tecla, 1); break;   // abajo
+		//default: tecla = 'x'; write(fd_teclas, &tecla, 1); break;   // nada: parar
+		
+	case 1:  tecla = 'w'; comunicacion.Send(&tecla, 1); break;   // arriba
+	case -1: tecla = 's'; comunicacion.Send(&tecla, 1); break;   // abajo
+	default: tecla = 'x'; comunicacion.Send(&tecla, 1); break;   // nada: parar
+		
+		
+		
+		
+		
+		
+		
 	}	
 }
 
@@ -158,7 +175,10 @@ void CMundoCliente::OnKeyboardDown(unsigned char key, int x, int y)
 {//enviar la tecla pulsada al servidor
 	char cad[10];
 	sprintf(cad, "%c", key);
-	write(fd_teclas, cad, strlen(cad) + 1);
+	//write(fd_teclas, cad, strlen(cad) + 1);
+	
+	comunicacion.Send(cad, strlen(cad) + 1);
+	
 }
 
 void CMundoCliente::Init()
@@ -196,22 +216,26 @@ void CMundoCliente::Init()
 	puntos1 = 0;
 	puntos2 = 0;
 
-	//tuberia de teclas (cliente -> servidor): se crea antes de abrir la otra
-	mkfifo("/tmp/fifo_teclas", 0666);
+	
+	
+	//pide el nombre por teclado
+	char nombre[100];
+	printf("Introduce tu nombre: ");
+	scanf("%99s", nombre);
 
-	//tuberia de coordenadas (servidor -> cliente): la ha creado el servidor
-	fd_coord = open("/tmp/fifo_coordenadas", O_RDONLY);
-	if (fd_coord < 0){
-		perror("No se puede abrir la tuberia de coordenadas (hay que lanzar antes el servidor)");
+	//se conecta a la IP y al puerto del servidor
+	char ip[] = "127.0.0.1";
+	if (comunicacion.Connect(ip, 4000) < 0){
+		printf("No se puede conectar con el servidor (hay que lanzar antes el servidor)\n");
 		exit(1);
 	}
 
-	//se queda esperando hasta que el servidor abra la tuberia para leer
-	fd_teclas = open("/tmp/fifo_teclas", O_WRONLY);
-	if (fd_teclas < 0){
-		perror("No se puede abrir la tuberia de teclas");
-		exit(1);
-	}
+	//envia el nombre al servidor
+	comunicacion.Send(nombre, strlen(nombre) + 1);
+	
+	
+	
+	
 		
 	//fichero proyectado en memoria compartido con el bot
 	int fd_mem = open("/tmp/datosBot.txt", O_RDWR | O_CREAT | O_TRUNC, 0666);
