@@ -30,9 +30,8 @@ CMundoServidor::CMundoServidor()
 CMundoServidor::~CMundoServidor()
 {
 	close(fd_fifo);
-	close(fd_coord);
-	close(fd_teclas);
-	unlink("/tmp/fifo_coordenadas");
+	comunicacion.Close();
+	conexion.Close();
 }
 
 void CMundoServidor::InitGL()
@@ -167,15 +166,14 @@ void CMundoServidor::OnTimer(int value)
 		write(fd_fifo, msg, strlen(msg)+1);
 	}
 	
-	//enviar las coordenadas al cliente
+	//enviar las coordenadas al cliente por el socket
 	char cad[200];
 	sprintf(cad, "%f %f %f %f %f %f %f %f %f %f %d %d",
 		esfera.centro.x, esfera.centro.y,
 		jugador1.x1, jugador1.y1, jugador1.x2, jugador1.y2,
 		jugador2.x1, jugador2.y1, jugador2.x2, jugador2.y2,
 		puntos1, puntos2);
-	write(fd_coord, cad, strlen(cad) + 1);
-	
+	comunicacion.Send(cad, strlen(cad) + 1);
 	
 	//Ejercicio propuesto max 3 puntos 
 	if (puntos1 >=3 || puntos2>=3){
@@ -184,8 +182,6 @@ void CMundoServidor::OnTimer(int value)
 		exit(0);
 	
 	}
-	
-
 }
 
 void CMundoServidor::OnKeyboardDown(unsigned char key, int x, int y)
@@ -215,8 +211,8 @@ void CMundoServidor::RecibeComandosJugador()
 	while (1) {
 		usleep(10);
 		char cad[100];
-		int n = read(fd_teclas, cad, sizeof(cad));
-		if (n <= 0) break;   //el cliente ha cerrado la tuberia
+		int n = comunicacion.Receive(cad, sizeof(cad));
+		if (n <= 0) break;   //el cliente se ha desconectado
 		for (int i = 0; i < n; i++) {
 			if (cad[i] == 's') jugador1.velocidad.y = -4;
 			if (cad[i] == 'w') jugador1.velocidad.y = 4;
@@ -261,33 +257,31 @@ void CMundoServidor::Init()
 	//puntos de cada jugador 
 	puntos1 = 0;
 	puntos2 = 0;
-	//abrir la tuberia en modo escritura
+
+	//abrir la tuberia del logger en modo escritura
 	fd_fifo = open("tenis_fifo", O_WRONLY);
 	//si devuelve negativo da error 
-	//(por ejemplo si se abre tennis antes que logger) 
+	//(por ejemplo si se abre el servidor antes que el logger) 
 	if (fd_fifo < 0){
 		perror("El FIFO no puede abrirse");
 		exit(1);
 	}
-		
-//tuberia de coordenadas (servidor -> cliente): la crea el servidor
-	mkfifo("/tmp/fifo_coordenadas", 0666);
-	//se queda esperando hasta que el cliente la abra para leer
-	fd_coord = open("/tmp/fifo_coordenadas", O_WRONLY);
-	if (fd_coord < 0){
-		perror("No se puede abrir la tuberia de coordenadas");
+
+	//socket de conexion: el servidor escucha en la IP y el puerto
+	char ip[] = "127.0.0.1";
+	if (conexion.InitServer(ip, 4000) < 0){
+		printf("No se puede iniciar el servidor\n");
 		exit(1);
 	}
 
-	//tuberia de teclas (cliente -> servidor): ya la ha creado el cliente
-	fd_teclas = open("/tmp/fifo_teclas", O_RDONLY);
-	if (fd_teclas < 0){
-		perror("No se puede abrir la tuberia de teclas");
-		exit(1);
-	}
-	
-	
+	//espera a que se conecte el cliente (se bloquea hasta que llegue)
+	comunicacion = conexion.Accept();
+
+	//recibe el nombre del cliente y lo imprime
+	char nombre[100] = {0};
+	int n = comunicacion.Receive(nombre, sizeof(nombre) - 1);
+	if (n > 0) printf("Cliente conectado: %s\n", nombre);
+
 	//hilo que atiende las teclas del cliente
 	pthread_create(&thid1, NULL, hilo_comandos, this);
-	
 }

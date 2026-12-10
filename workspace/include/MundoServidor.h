@@ -17,6 +17,8 @@
 
 #include <pthread.h>
 
+#include "Socket.h"
+
 class CMundoServidor  
 {
 public:
@@ -40,8 +42,12 @@ public:
 	int puntos2;
 	int fd_fifo; //identificador de la tuberia con el logger
 	
-	int fd_coord;       //tuberia de coordenadas (servidor -> cliente)
-	int fd_teclas;      //tuberia de teclas (cliente -> servidor)
+	//int fd_coord;       //tuberia de coordenadas (servidor -> cliente)
+	//int fd_teclas;      //tuberia de teclas (cliente -> servidor)
+	
+	Socket conexion;       //socket de conexion: escucha a los clientes
+	Socket comunicacion;   //socket de comunicacion con el cliente
+	
 	pthread_t thid1;    //hilo que lee las teclas
 	void RecibeComandosJugador();
 	
