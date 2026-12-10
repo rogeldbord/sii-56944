@@ -10,11 +10,11 @@ SET(COMMON_SRCS
     src/Vector2D.cpp
 )
 
-ADD_EXECUTABLE(servidor src/servidor.cpp src/MundoServidor.cpp ${COMMON_SRCS})
+ADD_EXECUTABLE(servidor src/servidor.cpp src/MundoServidor.cpp src/Socket.cpp ${COMMON_SRCS})
 
 TARGET_LINK_LIBRARIES(servidor glut GL GLU pthread)
 
-ADD_EXECUTABLE(cliente src/cliente.cpp src/MundoCliente.cpp ${COMMON_SRCS})
+ADD_EXECUTABLE(cliente src/cliente.cpp src/MundoCliente.cpp src/Socket.cpp ${COMMON_SRCS})
 
 TARGET_LINK_LIBRARIES(cliente glut GL GLU)
 
