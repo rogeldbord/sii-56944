@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
+#include <signal.h>
 
 #include <sys/types.h>
 #include <sys/stat.h>
@@ -17,10 +18,15 @@
 #include <fcntl.h>
 #include <unistd.h>
 
+//protege los vectores de sockets, que usan varios hilos a la vez
+static pthread_mutex_t mtx = PTHREAD_MUTEX_INITIALIZER;
 
-//////////////////////////////////////////////////////////////////////
-// Construction/Destruction
-//////////////////////////////////////////////////////////////////////
+//datos que se le pasan al hilo de cada cliente
+struct DatosHilo {
+	CMundoServidor* mundo;
+	int indice;
+};
+
 
 CMundoServidor::CMundoServidor()
 {
@@ -30,7 +36,8 @@ CMundoServidor::CMundoServidor()
 CMundoServidor::~CMundoServidor()
 {
 	close(fd_fifo);
-	comunicacion.Close();
+	for (size_t i = 0; i < conexiones.size(); i++)
+		conexiones[i].Close();
 	conexion.Close();
 }
 
@@ -96,9 +103,7 @@ void CMundoServidor::OnDraw()
 		0.0, 0.0, 0.0,      // hacia que punto mira  (0,0,0) 
 		0.0, 1.0, 0.0);      // definimos hacia arriba (eje Y)    
 
-	/////////////////
-	///////////
-	//		AQUI EMPIEZA MI DIBUJO
+	
 	char cad[100];
 	sprintf(cad,"Jugador1: %d",puntos1);
 	print(cad,10,0,1,1,1);
@@ -114,17 +119,19 @@ void CMundoServidor::OnDraw()
 	jugador2.Dibuja();
 	esfera.Dibuja();
 
-	/////////////////
-	///////////
-	//		AQUI TERMINA MI DIBUJO
-	////////////////////////////
 
 	//Al final, cambiar el buffer
 	glutSwapBuffers();
 }
 
 void CMundoServidor::OnTimer(int value)
-{	
+{
+	//si todavia no se ha conectado ningun cliente, el juego espera
+	pthread_mutex_lock(&mtx);
+	int numClientes = conexiones.size();
+	pthread_mutex_unlock(&mtx);
+	if (numClientes == 0) return;
+
 	jugador1.Mueve(0.025f);
 	jugador2.Mueve(0.025f);
 	esfera.Mueve(0.025f);
@@ -166,14 +173,17 @@ void CMundoServidor::OnTimer(int value)
 		write(fd_fifo, msg, strlen(msg)+1);
 	}
 	
-	//enviar las coordenadas al cliente por el socket
+	//enviar las coordenadas a todos los clientes conectados
 	char cad[200];
 	sprintf(cad, "%f %f %f %f %f %f %f %f %f %f %d %d",
 		esfera.centro.x, esfera.centro.y,
 		jugador1.x1, jugador1.y1, jugador1.x2, jugador1.y2,
 		jugador2.x1, jugador2.y1, jugador2.x2, jugador2.y2,
 		puntos1, puntos2);
-	comunicacion.Send(cad, strlen(cad) + 1);
+	pthread_mutex_lock(&mtx);
+	for (size_t k = 0; k < conexiones.size(); k++)
+		conexiones[k].Send(cad, strlen(cad) + 1);
+	pthread_mutex_unlock(&mtx);
 	
 	//Ejercicio propuesto max 3 puntos 
 	if (puntos1 >=3 || puntos2>=3){
@@ -198,29 +208,87 @@ void CMundoServidor::OnKeyboardDown(unsigned char key, int x, int y)
 	}
 }
 
-
-void* hilo_comandos(void* d)
+//funcion que ejecuta el hilo de cada cliente
+void* hilo_cliente(void* d)
 {
-	CMundoServidor* p = (CMundoServidor*) d;
-	p->RecibeComandosJugador();
+	DatosHilo* datos = (DatosHilo*) d;
+	datos->mundo->RecibeComandosJugador(datos->indice);
+	delete datos;
 	return NULL;
 }
 
-void CMundoServidor::RecibeComandosJugador()
+//funcion que ejecuta el hilo que acepta las conexiones
+void* hilo_conexiones(void* d)
 {
+	CMundoServidor* p = (CMundoServidor*) d;
+	p->GestionaConexiones();
+	return NULL;
+}
+
+void CMundoServidor::GestionaConexiones()
+{
+	while (1) {
+		//espera a que se conecte un cliente (se bloquea hasta que llegue)
+		Socket s = conexion.Accept();
+
+		//recibe el nombre del cliente
+		char nombre[100] = {0};
+		int n = s.Receive(nombre, sizeof(nombre) - 1);
+		if (n <= 0) {
+			s.Close();
+			usleep(100000);
+			continue;
+		}
+
+		//solo hay dos raquetas, asi que no se admiten mas de dos clientes
+		pthread_mutex_lock(&mtx);
+		int indice = conexiones.size();
+		if (indice >= 2) {
+			pthread_mutex_unlock(&mtx);
+			printf("Cliente %s rechazado: ya hay dos jugadores\n", nombre);
+			s.Close();
+			continue;
+		}
+		conexiones.push_back(s);
+		nombres.push_back(nombre);
+		pthread_mutex_unlock(&mtx);
+
+		printf("Cliente conectado: %s (raqueta %d)\n", nombre, indice + 1);
+
+		//crea un hilo que recibe las teclas de este cliente
+		DatosHilo* datos = new DatosHilo;
+		datos->mundo = this;
+		datos->indice = indice;
+		pthread_t th;
+		pthread_create(&th, NULL, hilo_cliente, datos);
+		pthread_detach(th);
+	}
+}
+
+void CMundoServidor::RecibeComandosJugador(int indice)
+{
+	pthread_mutex_lock(&mtx);
+	Socket* s = &conexiones[indice];
+	pthread_mutex_unlock(&mtx);
+
 	while (1) {
 		usleep(10);
 		char cad[100];
-		int n = comunicacion.Receive(cad, sizeof(cad));
+		int n = s->Receive(cad, sizeof(cad));
 		if (n <= 0) break;   //el cliente se ha desconectado
 		for (int i = 0; i < n; i++) {
-			if (cad[i] == 's') jugador1.velocidad.y = -4;
-			if (cad[i] == 'w') jugador1.velocidad.y = 4;
-			if (cad[i] == 'x') jugador1.velocidad.y = 0;   //parar (lo usara el bot)
-			if (cad[i] == 'l') jugador2.velocidad.y = -4;
-			if (cad[i] == 'o') jugador2.velocidad.y = 4;
+			if (indice == 0) {   //primer cliente: raqueta 1
+				if (cad[i] == 's') jugador1.velocidad.y = -4;
+				if (cad[i] == 'w') jugador1.velocidad.y = 4;
+				if (cad[i] == 'x') jugador1.velocidad.y = 0;   //parar (lo usara el bot)
+			}
+			if (indice == 1) {   //segundo cliente: raqueta 2
+				if (cad[i] == 'l') jugador2.velocidad.y = -4;
+				if (cad[i] == 'o') jugador2.velocidad.y = 4;
+			}
 		}
 	}
+	printf("Cliente %s desconectado\n", nombres[indice].c_str());
 }
 
 void CMundoServidor::Init()
@@ -267,6 +335,9 @@ void CMundoServidor::Init()
 		exit(1);
 	}
 
+	//si un cliente se desconecta, que no mate al servidor al escribirle
+	signal(SIGPIPE, SIG_IGN);
+
 	//socket de conexion: el servidor escucha en la IP y el puerto
 	char ip[] = "127.0.0.1";
 	if (conexion.InitServer(ip, 4000) < 0){
@@ -274,14 +345,10 @@ void CMundoServidor::Init()
 		exit(1);
 	}
 
-	//espera a que se conecte el cliente (se bloquea hasta que llegue)
-	comunicacion = conexion.Accept();
+	//reserva sitio para que los vectores no se muevan de memoria
+	conexiones.reserve(10);
+	nombres.reserve(10);
 
-	//recibe el nombre del cliente y lo imprime
-	char nombre[100] = {0};
-	int n = comunicacion.Receive(nombre, sizeof(nombre) - 1);
-	if (n > 0) printf("Cliente conectado: %s\n", nombre);
-
-	//hilo que atiende las teclas del cliente
-	pthread_create(&thid1, NULL, hilo_comandos, this);
+	//hilo que acepta las conexiones de los clientes
+	pthread_create(&thid_conexiones, NULL, hilo_conexiones, this);
 }

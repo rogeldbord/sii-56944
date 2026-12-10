@@ -19,6 +19,8 @@
 
 #include "Socket.h"
 
+#include <string>
+
 class CMundoServidor  
 {
 public:
@@ -42,16 +44,15 @@ public:
 	int puntos2;
 	int fd_fifo; //identificador de la tuberia con el logger
 	
-	//int fd_coord;       //tuberia de coordenadas (servidor -> cliente)
-	//int fd_teclas;      //tuberia de teclas (cliente -> servidor)
-	
 	Socket conexion;       //socket de conexion: escucha a los clientes
-	Socket comunicacion;   //socket de comunicacion con el cliente
 	
-	pthread_t thid1;    //hilo que lee las teclas
-	void RecibeComandosJugador();
+	std::vector<Socket> conexiones;     //un socket por cada cliente
+	std::vector<std::string> nombres;   //el nombre de cada cliente
+	pthread_t thid_conexiones;          //hilo que acepta a los clientes
+	void GestionaConexiones();
+	void RecibeComandosJugador(int indice);
 	
-
+	
 };
 
 #endif // !defined(AFX_MUNDO_H__9510340A_3D75_485F_93DC_302A43B8039A__INCLUDED_)
